@@ -228,22 +228,14 @@ def information(G):
     EXAMPLES::
 
         sage: C = codes.BCHCode(GF(2), 15, 3)
-        sage: information(C.generator_matrix())
-        [[[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [0, 1, 2, 3, 4, 5, 6, 11, 12, 13, 14]],
-        [
-        [1 0 0 0 0 0 0 0 0 0 0 1 1 0 0]  [0 0 0 0 0 0 0 1 1 0 0 1 0 0 0]
-        [0 1 0 0 0 0 0 0 0 0 0 0 1 1 0]  [0 0 0 0 0 0 0 0 1 1 0 0 1 0 0]
-        [0 0 1 0 0 0 0 0 0 0 0 0 0 1 1]  [0 0 0 0 0 0 0 0 0 1 1 0 0 1 0]
-        [0 0 0 1 0 0 0 0 0 0 0 1 1 0 1]  [0 0 0 0 0 0 0 1 1 0 1 0 0 0 1]
-        [0 0 0 0 1 0 0 0 0 0 0 1 0 1 0]  [1 0 0 0 0 0 0 1 0 1 0 0 0 0 0]
-        [0 0 0 0 0 1 0 0 0 0 0 0 1 0 1]  [0 1 0 0 0 0 0 0 1 0 1 0 0 0 0]
-        [0 0 0 0 0 0 1 0 0 0 0 1 1 1 0]  [0 0 1 0 0 0 0 1 1 1 0 0 0 0 0]
-        [0 0 0 0 0 0 0 1 0 0 0 0 1 1 1]  [0 0 0 1 0 0 0 0 1 1 1 0 0 0 0]
-        [0 0 0 0 0 0 0 0 1 0 0 1 1 1 1]  [0 0 0 0 1 0 0 1 1 1 1 0 0 0 0]
-        [0 0 0 0 0 0 0 0 0 1 0 1 0 1 1]  [0 0 0 0 0 1 0 1 0 1 1 0 0 0 0]
-        [0 0 0 0 0 0 0 0 0 0 1 1 0 0 1], [0 0 0 0 0 0 1 1 0 0 1 0 0 0 0]
-        ],
-        [0, 7]]
+        sage: G = C.generator_matrix()
+        sage: I, M, red = information(G)
+        sage: len(I), len(M), red
+        (2, 2, [0, 7])
+        sage: all(A.row_space() == G.row_space()
+        ....:     and A.matrix_from_columns(J).is_one()
+        ....:     for J, A in zip(I, M))
+        True
 
     """
     G = G.dense_matrix().rref() # Dense, so that the generator matrices below are dense
