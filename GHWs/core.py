@@ -28,7 +28,7 @@
 # Required imports
 # Standard library
 from itertools import combinations, islice, product
-from multiprocessing import get_context
+from multiprocessing import current_process, get_all_start_methods, get_context
 from multiprocessing.connection import wait
 import operator
 import os
@@ -149,6 +149,8 @@ def is_cyclic(C):
         False
 
     """
+    if C.dimension() in (0, C.length()):
+        return True
     G = C.generator_matrix()
     K = C.base_field()
     n = C.length()
@@ -277,7 +279,7 @@ def information(G):
             inf_sets.append(sorted(Itemp))
 
         # We construct the corresponding generator matrix
-        Itemp2 = [i + 1 for i in Itemp]
+        Itemp2 = [i + 1 for i in inf_sets[-1]]
         # This permutation puts the indices in Itemp in the first positions
         P = Permutation(Itemp2 + [i for i in range(1, n + 1) if i not in Itemp2])
         # We put the columns associated to the indices of Itemp first, and 
@@ -424,24 +426,22 @@ PARALLEL_MIN_CANDIDATES = 20000
 
 def fork_is_unsafe():
     r"""
-    This is an auxiliary function for search_step and spectrum_step. It returns True, with a
-    warning that ncpus is ignored (Python usually shows it only once), on macOS and while
-    SIGCHLD is ignored: then the steps that would run in parallel run in a single process
-    instead. On macOS, fork is unsafe: with Apple's Accelerate, for instance, a crash in a worker
-    process can make a matrix product of Sage return a zero matrix instead of raising an error,
-    which gives a wrong result. While SIGCHLD is ignored, the system removes each worker as soon
-    as it ends, so its exit code is lost: the pipes that multiprocessing keeps for it would stay
-    open, and stopping it could kill another process that got the same process ID.
+    Warn and run the search in a single process if fork is unsafe or unavailable.
+    On macOS a worker crash can give incorrect matrix products. A non-default
+    SIGCHLD handler may reap workers before multiprocessing records their exits.
     """
     if sys.platform == 'darwin':
-        warnings.warn('ncpus is ignored on macOS, where the search runs in a single process (fork '
-                      'is unsafe there)')
-        return True
-    if signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN:
-        warnings.warn('ncpus is ignored while SIGCHLD is ignored (the worker processes could not '
-                      'be waited for), and the search runs in a single process')
-        return True
-    return False
+        reason = 'fork is unsafe on macOS'
+    elif current_process().daemon:
+        reason = 'daemonic processes cannot start children'
+    elif 'fork' not in get_all_start_methods() or not hasattr(signal, 'SIGCHLD'):
+        reason = 'fork or SIGCHLD is unavailable'
+    elif signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
+        reason = 'SIGCHLD does not use the default handler'
+    else:
+        return False
+    warnings.warn(f'ncpus is ignored because {reason}. Running in one process.', stacklevel=2)
+    return True
 
 def run_batch(writer, lifeline, lifeline_end, scan, k, w, rrefs, args, i, ncpus, by_supports):
     r"""
