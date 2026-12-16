@@ -418,9 +418,19 @@ PARALLEL_MIN_CANDIDATES = 20000
 
 def fork_is_unsafe():
     r"""
-    Warn and run the search in a single process if fork is unsafe or unavailable.
-    On macOS a worker crash can give incorrect matrix products. A non-default
-    SIGCHLD handler may reap workers before multiprocessing records their exits.
+    Return True and warn that ncpus is ignored if search_step or spectrum_step
+    should run in a single process. This applies on macOS, in a daemonic process
+    (which cannot start children), when fork or SIGCHLD is unavailable, or when
+    SIGCHLD does not use the default handler.
+
+    On macOS, fork is unsafe. With Apple's Accelerate, for instance, a worker
+    crash can cause a Sage matrix product to return a zero matrix instead of
+    raising an error.
+
+    If SIGCHLD is explicitly ignored, the system reaps workers as soon as they
+    exit. A custom handler may also reap them before multiprocessing records
+    their exit codes. This can leave pipes open, and stopping a worker could
+    kill an unrelated process that has reused its process ID.
     """
     if sys.platform == 'darwin':
         reason = 'fork is unsafe on macOS'
@@ -432,7 +442,7 @@ def fork_is_unsafe():
         reason = 'SIGCHLD does not use the default handler'
     else:
         return False
-    warnings.warn(f'ncpus is ignored because {reason}. Running in one process.', stacklevel=2)
+    warnings.warn(f'ncpus is ignored because {reason}. Running in one process.')
     return True
 
 def run_batch(writer, lifeline, lifeline_end, scan, k, w, rrefs, args, i, ncpus, by_supports):
@@ -650,9 +660,9 @@ def search_step(k, w, rrefs, gens, binary, ub, stop, verbose=False, ncpus=1, H2=
     for all the supports of size w of range(k), that is, the minimum of ub and the
     cardinalities of the supports of these subspaces (or the first one that is at most stop).
     With ncpus > 1, if the step has enough candidates (see PARALLEL_MIN_CANDIDATES), it is
-    divided into ncpus batches that run in parallel (see parallel_batches), except on macOS and
-    while SIGCHLD is ignored (see fork_is_unsafe). The result is the same, but with verbose=True
-    only the improvements seen as the batches finish are printed.
+    divided into ncpus batches that run in parallel (see parallel_batches) unless
+    fork_is_unsafe() returns True. The result is the same, but with verbose=True only
+    the improvements seen as the batches finish are printed.
 
     OUTPUT:
 
@@ -781,8 +791,8 @@ def spectrum_step(k, w, rrefs, G, binary, subspace_list=False, ncpus=1, H2=None)
     It returns count_step (or rcount_step) for all the supports of size w of range(k). With
     ncpus > 1 and subspace_list=False, if the step has enough candidates (see
     PARALLEL_MIN_CANDIDATES), it is divided into ncpus batches that run in parallel (see
-    parallel_batches), and their counts are added, except on macOS and while SIGCHLD is ignored
-    (see fork_is_unsafe).
+    parallel_batches) unless fork_is_unsafe() returns True. The counts from the batches
+    are added together.
 
     OUTPUT:
 
@@ -913,7 +923,9 @@ def subspaces(r, w, n, K):
         ]
     
     """
-    if 0 <= w and (r > w or w > n):
+    if w < 0:
+        raise ValueError("w must be non-negative")
+    if r > w or w > n:
         return []
     if r == 0:
         return [matrix(K, 0, n)] if w == 0 else []
@@ -1729,7 +1741,7 @@ def higher_spectrum(C, verbose=False, subspace_list=False, R=None, ncpus=1):
     subspaces are the row spaces). In other words, subsp[r][w] is a list of the
     subspaces D in C with dim(D)=r, \|supp(D)\|=w.
     The optional parameter R allows the user to only compute the higher weight 
-    spectrum for r in R. If none is given, we compute it for 1 <= r <= dim(C). 
+    spectrum for r in R. If none is given, we compute it for 0 <= r <= dim(C).
 
     The optional argument ncpus (1 by default) is the number of processes used: with
     ncpus > 1 and subspace_list=False, the large steps of the computation run in parallel, in
@@ -1743,7 +1755,7 @@ def higher_spectrum(C, verbose=False, subspace_list=False, R=None, ncpus=1):
     If subspace_list=False, a dictionary 'spec', whose keys are given by r, and
     whose values are dictionaries, whose keys are the possible weights w, and
     whose values are the number of subcodes D of C with dim(D)=r and \|supp(E)\|=w.
-    If subspace_list=False, a list [spec, subsp], where 'spec' and 'subsp'
+    If subspace_list=True, a list [spec, subsp], where 'spec' and 'subsp'
     are the dictionaries mentioned above. 
 
     EXAMPLES::
@@ -1856,7 +1868,7 @@ def rhigher_spectrum(C, C2, verbose=False, subspace_list=False, R=None, ncpus=1)
     is a list of the subspaces D in C with dim(D)=r, \|supp(D)\|=w, and with trivial
     intersection with C2.
     The optional parameter R allows the user to only compute the relative higher weight 
-    spectrum for r in R. If none is given, we compute it for 1 <= r <= dim(C)-dim(C2). 
+    spectrum for r in R. If none is given, we compute it for 0 <= r <= dim(C)-dim(C2).
     
     The optional argument ncpus (1 by default) is the number of processes used: with
     ncpus > 1 and subspace_list=False, the large steps of the computation run in parallel, in
@@ -1870,7 +1882,7 @@ def rhigher_spectrum(C, C2, verbose=False, subspace_list=False, R=None, ncpus=1)
     If subspace_list=False, a dictionary 'spec', whose keys are given by r, and
     whose values are dictionaries, whose keys are the possible weights w, and
     whose values are the number of subcodes D of C with dim(D)=r and \|supp(E)\|=w.
-    If subspace_list=False, a list [spec, subsp], where 'spec' and 'subsp'
+    If subspace_list=True, a list [spec, subsp], where 'spec' and 'subsp'
     are the dictionaries mentioned above. 
 
     EXAMPLES::
@@ -2628,7 +2640,7 @@ def higher_spectrum_low_mem(C, verbose=False, subspace_list=False, R=None):
     subspaces are the row spaces). In other words, subsp[r][w] is a list of the
     subspaces D in C with dim(D)=r, \|supp(D)\|=w.
     The optional parameter R allows the user to only compute the higher weight 
-    spectrum for r in R. If none is given, we compute it for 1 <= r <= dim(C). 
+    spectrum for r in R. If none is given, we compute it for 0 <= r <= dim(C).
     This is a version of higher_spectrum that requires less memory, at the expense 
     of speed in some cases.
 
@@ -2637,7 +2649,7 @@ def higher_spectrum_low_mem(C, verbose=False, subspace_list=False, R=None):
     If subspace_list=False, a dictionary 'spec', whose keys are given by r, and
     whose values are dictionaries, whose keys are the possible weights w, and
     whose values are the number of subcodes D of C with dim(D)=r and \|supp(E)\|=w.
-    If subspace_list=False, a list [spec, subsp], where 'spec' and 'subsp'
+    If subspace_list=True, a list [spec, subsp], where 'spec' and 'subsp'
     are the dictionaries mentioned above. 
 
     EXAMPLES::
@@ -2755,7 +2767,7 @@ def rhigher_spectrum_low_mem(C, C2, verbose=False, subspace_list=False, R=None):
     is a list of the subspaces D in C with dim(D)=r, \|supp(D)\|=w, and with trivial
     intersection with C2.
     The optional parameter R allows the user to only compute the relative higher weight 
-    spectrum for r in R. If none is given, we compute it for 1 <= r <= dim(C)-dim(C2). 
+    spectrum for r in R. If none is given, we compute it for 0 <= r <= dim(C)-dim(C2).
     This is a version of rhigher_spectrum that requires less memory, at the expense 
     of speed in some cases.
 
@@ -2764,7 +2776,7 @@ def rhigher_spectrum_low_mem(C, C2, verbose=False, subspace_list=False, R=None):
     If subspace_list=False, a dictionary 'spec', whose keys are given by r, and
     whose values are dictionaries, whose keys are the possible weights w, and
     whose values are the number of subcodes D of C with dim(D)=r and \|supp(E)\|=w.
-    If subspace_list=False, a list [spec, subsp], where 'spec' and 'subsp'
+    If subspace_list=True, a list [spec, subsp], where 'spec' and 'subsp'
     are the dictionaries mentioned above. 
 
     EXAMPLES::

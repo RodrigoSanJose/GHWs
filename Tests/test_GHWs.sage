@@ -234,22 +234,38 @@ C = LinearCode(matrix(K, [[1, 0, 0, 0], [0, 1, 1, 0]]))
 Z = LinearCode(matrix(K, 0, 4))
 with patch('GHWs.core.information', side_effect=AssertionError("Unnecessary information sets")):
     for weight in (GHW, GHW_low_mem):
-        assert weight(C, 2) == 3
+        if weight(C, 2) != 3:
+            raise Exception("Error with the last weight in " + weight.__name__)
     for weight in (RGHW, RGHW_low_mem):
-        assert weight(C, Z, 2) == 3
+        if weight(C, Z, 2) != 3:
+            raise Exception("Error with the last weight in " + weight.__name__)
 
 # Count without listing the field, and include the unique zero subspace.
 F = GF(4, 'a')
 with patch.object(type(F), 'list', side_effect=AssertionError("Unnecessary field enumeration")):
-    assert num_subspaces(1, 2, 2, F) == 3
-assert list(subspaces_iter(1, 0, F)) == subspaces(1, 0, 0, F) == []
+    if num_subspaces(1, 2, 2, F) != 3:
+        raise Exception("Error counting subspaces over GF(4)")
+if list(subspaces_iter(1, 0, F)) != [] or subspaces(1, 0, 0, F) != []:
+    raise Exception("Found a positive-dimensional subspace with empty support")
 for n in (0, 3):
     for w in range(n + 1):
         spaces = subspaces(0, w, n, F)
-        assert spaces == ([matrix(F, 0, n)] if w == 0 else [])
-        assert len(spaces) == num_subspaces(0, w, n, F)
-        assert list(subspaces_iter(0, w, F)) == subspaces(0, w, w, F)
-        assert list(binary_subspaces(0, w)) == ([()] if w == 0 else [])
+        if spaces != ([matrix(F, 0, n)] if w == 0 else []):
+            raise Exception("Error with the zero subspace in subspaces")
+        if len(spaces) != num_subspaces(0, w, n, F):
+            raise Exception("Error counting the zero subspace in num_subspaces")
+        if list(subspaces_iter(0, w, F)) != subspaces(0, w, w, F):
+            raise Exception("Error with the zero subspace in subspaces_iter")
+        if list(binary_subspaces(0, w)) != ([()] if w == 0 else []):
+            raise Exception("Error with the zero subspace in binary_subspaces")
+
+# A negative support size is invalid in every dimension.
+for r in (0, 1):
+    try:
+        subspaces(r, -1, 3, F)
+    except ValueError:
+        continue
+    raise Exception("subspaces accepted a negative support size for r = " + str(r))
 
 # We test the parallel search (with every step in parallel) and the argument ncpus (on macOS,
 # where the search always runs in a single process, this checks the results with ncpus > 1)
