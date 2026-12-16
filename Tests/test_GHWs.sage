@@ -157,6 +157,7 @@ C = LinearCode(G)
 C2 = LinearCode(G[:1])
 for searches, args in (
     ((GHW, GHW_low_mem), (C, 1)),
+    ((GHW, GHW_low_mem), (C, C.dimension())),
     ((hierarchy, hierarchy_low_mem), (C,)),
     ((RGHW, RGHW_low_mem), (C, C2, 1)),
     ((rhierarchy, rhierarchy_low_mem), (C, C2)),
@@ -207,6 +208,48 @@ for search, args in ((RGHW, (C, C2, 1)), (RGHW_low_mem, (C, C2, 1)), (rhierarchy
 C = LinearCode(matrix(F, [[1, 0, 0, 1, 1, 0], [0, 1, 0, 1, 0, 1], [0, 0, 1, 0, 1, 1]]))
 if not rhierarchy(C, LinearCode(matrix(K, [[1, 0, 0, 1, 1, 0]]))) == [3, 5]: # C2 over a subfield
     raise Exception("Error with rhierarchy for C2 over a subfield")
+
+# A fixed-width dimension must not overflow the Singleton bound (129 - 2 + 1).
+# Use r < k so that the shortcut for the last weight cannot mask the overflow.
+from numpy import int8
+from unittest.mock import patch
+from GHWs.core import binary_subspaces, subspaces_iter
+
+K = GF(2)
+G = matrix(K, [[1]*64 + [0]*65, [0]*64 + [1]*65])
+C, C2 = LinearCode(G), LinearCode(G[1:])
+for weight, check, args in (
+    (GHW, GHW_bound, (C,)),
+    (GHW_low_mem, GHW_bound_low_mem, (C,)),
+    (RGHW, RGHW_bound, (C, C2)),
+    (RGHW_low_mem, RGHW_bound_low_mem, (C, C2)),
+):
+    if weight(*args, int8(1)) != 64:
+        raise Exception("Integer overflow in " + weight.__name__)
+    if not check(*args, int8(1), 64) or check(*args, int8(1), 63, 'upper'):
+        raise Exception("Integer overflow in " + check.__name__)
+
+# The last weight is the size of the support, even with a zero column.
+C = LinearCode(matrix(K, [[1, 0, 0, 0], [0, 1, 1, 0]]))
+Z = LinearCode(matrix(K, 0, 4))
+with patch('GHWs.core.information', side_effect=AssertionError("Unnecessary information sets")):
+    for weight in (GHW, GHW_low_mem):
+        assert weight(C, 2) == 3
+    for weight in (RGHW, RGHW_low_mem):
+        assert weight(C, Z, 2) == 3
+
+# Count without listing the field, and include the unique zero subspace.
+F = GF(4, 'a')
+with patch.object(type(F), 'list', side_effect=AssertionError("Unnecessary field enumeration")):
+    assert num_subspaces(1, 2, 2, F) == 3
+assert list(subspaces_iter(1, 0, F)) == subspaces(1, 0, 0, F) == []
+for n in (0, 3):
+    for w in range(n + 1):
+        spaces = subspaces(0, w, n, F)
+        assert spaces == ([matrix(F, 0, n)] if w == 0 else [])
+        assert len(spaces) == num_subspaces(0, w, n, F)
+        assert list(subspaces_iter(0, w, F)) == subspaces(0, w, w, F)
+        assert list(binary_subspaces(0, w)) == ([()] if w == 0 else [])
 
 # We test the parallel search (with every step in parallel) and the argument ncpus (on macOS,
 # where the search always runs in a single process, this checks the results with ncpus > 1)

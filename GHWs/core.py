@@ -44,6 +44,7 @@ from sage.combinat.q_analogues import gaussian_binomial
 from sage.modules.free_module_element import vector
 from sage.arith.srange import srange
 from sage.functions.other import ceil
+from sage.categories.finite_fields import FiniteFields
 from sage.categories.sets_cat import cartesian_product
 from sage.matrix.constructor import matrix
 from sage.misc.flatten import flatten
@@ -922,6 +923,8 @@ def subspaces(r, w, n, K):
     """
     if 0 <= w and (r > w or w > n):
         return []
+    if r == 0:
+        return [matrix(K, 0, n)] if w == 0 else []
     one = K(1)
     # The pivots and non pivots of the matrices with support range(w), which are the same
     # (in the positions of y) for every support y. We assume we have a pivot on the first
@@ -994,6 +997,10 @@ def binary_subspaces(r, w):
     """
     if r > w:
         return
+    if r == 0:
+        if w == 0:
+            yield ()
+        return
     # The supports of the nonzero columns with zeros after the first m entries, in the order
     # of colwt(m, r, GF(2)). If r = w, the only matrix is the identity, so none of them is
     # needed (there are about 2^(r + 1) of them)
@@ -1065,6 +1072,12 @@ def subspaces_iter(r, w, K):
         True
 
     """
+    if r > w:
+        return
+    if r == 0:
+        if w == 0:
+            yield matrix(K, 0, 0)
+        return
     standards = [standard(t, r, K) for t in range(r)] # The vectors of the pivot columns
     y = range(w) # We start with support {1,...,w}
     for s in combinations(y[1:], r - 1): # We assume we have a pivot on the first
@@ -1107,13 +1120,12 @@ def num_subspaces(r, w, n, K):
         16
 
     """
-    try:
-        q = len(K.list())
-    except Exception:
-        raise Exception('K has to be a finite field')
+    if K not in FiniteFields():
+        raise ValueError('K has to be a finite field')
+    q = K.cardinality()
     s = 0
     for i in range(w - r + 1):
-        s = s + (-1)**i * gaussian_binomial(w - i, r)(q=q) * binomial(w, i)
+        s = s + (-1)**i * gaussian_binomial(w - i, r, q=q) * binomial(w, i)
     return s * binomial(n, w)
     
 def wei_duality(L, n=None): 
@@ -1137,6 +1149,15 @@ def wei_duality(L, n=None):
         n = L[-1]
     return [i for i in range(1, n + 1) if n - i + 1 not in L]
     
+def _unpack_information(L, k, n):
+    """Check the dimensions of the supplied generators, even when r = k."""
+    _, gen, red = L
+    if not gen:
+        raise ValueError("L[1] must contain at least one generator matrix")
+    if any(j.nrows() != k or j.ncols() != n for j in gen):
+        raise Exception('The matrices in L[1] have to be k x n generator matrices of C')
+    return gen, red
+
 def GHW(C, r, L=None, verbose=False, ncpus=1):
     r"""
     Computes the rth GHW of the code C. The optional argument L is a list
@@ -1186,20 +1207,20 @@ def GHW(C, r, L=None, verbose=False, ncpus=1):
     n = C.length()
     G = C.systematic_generator_matrix()
     nsupp = len(matrix_supp(G)) # Cardinality of the support of C
+    r = operator.index(r)
     if r not in range(1, k + 1):
         raise Exception('Invalid value of r')
+    if L is not None:
+        gen, red = _unpack_information(L, k, n)
+    if r == k: # The only k-dimensional subcode is C itself
+        return nsupp
     # Only cyclic codes with non-repeated roots are considered
     cyc = is_cyclic(C) and list(G.pivots()) == srange(k)
     if L is None:
         if cyc:
-            L = [[i + 1 for i in range(k)], [G], [0]] 
+            gen, red = [G], [0]
         else:
-            L = information(G)
-    [inf, gen, red] = L
-    if k > 0 and not gen:
-        raise ValueError("L[1] must contain at least one generator matrix")
-    if any(j.nrows() != k or j.ncols() != n for j in gen):
-        raise Exception('The matrices in L[1] have to be k x n generator matrices of C')
+            _, gen, red = information(G)
     # Over GF(2), the rows of the matrices in L[1] are used as integers (if they are over GF(2))
     binary = K.order() == 2 and all(j.base_ring() == K for j in gen)
     if binary:
@@ -1486,6 +1507,7 @@ def RGHW(C, C2, r, L=None, verbose=False, ncpus=1):
     G2 = C2.systematic_generator_matrix()
     H2 = C2.parity_check_matrix()
     k2 = C2.dimension()
+    r = operator.index(r)
     if r not in range(1, k - k2 + 1):
         raise Exception('Invalid value of r')
     if not K.has_coerce_map_from(C2.base_field()): # C2 can be defined over a subfield of K
@@ -1494,18 +1516,17 @@ def RGHW(C, C2, r, L=None, verbose=False, ncpus=1):
         raise Exception('C2 is not contained in C')
     elif C.dimension() == C2.dimension():
         raise Exception('C cannot be equal to C2')
+    if L is not None:
+        gen, red = _unpack_information(L, k, n)
+    if r == k: # The only k-dimensional subcode is C itself
+        return nsupp
     # Only cyclic codes with non-repeated roots are considered
     cyc = is_cyclic(C) and is_cyclic(C2) and list(G.pivots()) == srange(k)
     if L is None:
         if cyc:
-            L = [[i + 1 for i in range(k)], [G], [0]] 
+            gen, red = [G], [0]
         else:
-            L = information(G)
-    [inf, gen, red] = L
-    if k > 0 and not gen:
-        raise ValueError("L[1] must contain at least one generator matrix")
-    if any(j.nrows() != k or j.ncols() != n for j in gen):
-        raise Exception('The matrices in L[1] have to be k x n generator matrices of C')
+            _, gen, red = information(G)
     # Over GF(2), the rows of the matrices in L[1] are used as integers (if they are over GF(2))
     binary = K.order() == 2 and all(j.base_ring() == K for j in gen)
     if binary: # The rows of each j in gen and of j * H2^T (for the intersection with C2)
@@ -2008,20 +2029,20 @@ def GHW_low_mem(C, r, L=None, verbose=False):
     n = C.length()
     G = C.systematic_generator_matrix()
     nsupp = len(matrix_supp(G)) # Cardinality of the support of C
+    r = operator.index(r)
     if r not in range(1, k + 1):
         raise Exception('Invalid value of r')
+    if L is not None:
+        gen, red = _unpack_information(L, k, n)
+    if r == k: # The only k-dimensional subcode is C itself
+        return nsupp
     # Only cyclic codes with non-repeated roots are considered
     cyc = is_cyclic(C) and list(G.pivots()) == srange(k)
     if L is None:
         if cyc:
-            L = [[i + 1 for i in range(k)], [G], [0]] 
+            gen, red = [G], [0]
         else:
-            L = information(G)
-    [inf, gen, red] = L
-    if k > 0 and not gen:
-        raise ValueError("L[1] must contain at least one generator matrix")
-    if any(j.nrows() != k or j.ncols() != n for j in gen):
-        raise Exception('The matrices in L[1] have to be k x n generator matrices of C')
+            _, gen, red = information(G)
     # Over GF(2), the rows of the matrices in L[1] are used as integers (if they are over GF(2))
     binary = K.order() == 2 and all(j.base_ring() == K for j in gen)
     if binary:
@@ -2335,6 +2356,7 @@ def RGHW_low_mem(C, C2, r, L=None, verbose=False):
     G2 = C2.systematic_generator_matrix()
     H2 = C2.parity_check_matrix()
     k2 = C2.dimension()
+    r = operator.index(r)
     if r not in range(1, k - k2 + 1):
         raise Exception('Invalid value of r')
     if not K.has_coerce_map_from(C2.base_field()): # C2 can be defined over a subfield of K
@@ -2343,18 +2365,17 @@ def RGHW_low_mem(C, C2, r, L=None, verbose=False):
         raise Exception('C2 is not contained in C')
     elif C.dimension() == C2.dimension():
         raise Exception('C cannot be equal to C2')
+    if L is not None:
+        gen, red = _unpack_information(L, k, n)
+    if r == k: # The only k-dimensional subcode is C itself
+        return nsupp
     # Only cyclic codes with non-repeated roots are considered
     cyc = is_cyclic(C) and is_cyclic(C2) and list(G.pivots()) == srange(k)
     if L is None:
         if cyc:
-            L = [[i + 1 for i in range(k)], [G], [0]] 
+            gen, red = [G], [0]
         else:
-            L = information(G)
-    [inf, gen, red] = L
-    if k > 0 and not gen:
-        raise ValueError("L[1] must contain at least one generator matrix")
-    if any(j.nrows() != k or j.ncols() != n for j in gen):
-        raise Exception('The matrices in L[1] have to be k x n generator matrices of C')
+            _, gen, red = information(G)
     # Over GF(2), the rows of the matrices in L[1] are used as integers (if they are over GF(2))
     binary = K.order() == 2 and all(j.base_ring() == K for j in gen)
     if binary: # The rows of each j in gen and of j * H2^T (for the intersection with C2)

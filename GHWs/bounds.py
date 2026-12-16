@@ -64,6 +64,7 @@ def GHW_bound(C, r, bound, bound_type='lower', L=None, verbose=False, ncpus=1):
     k = C.dimension()
     n = C.length()
     G = C.systematic_generator_matrix()
+    r = operator.index(r)
     if r not in range(1, k + 1):
         raise Exception('Invalid value of r')
     if bound_type not in ['lower', 'upper']:
@@ -230,6 +231,7 @@ def RGHW_bound(C, C2, r, bound, bound_type='lower', L=None, verbose=False, ncpus
     G2 = C2.systematic_generator_matrix()
     H2 = C2.parity_check_matrix()
     k2 = C2.dimension()
+    r = operator.index(r)
     if r not in range(1, k - k2 + 1):
         raise Exception('Invalid value of r')
     if not K.has_coerce_map_from(C2.base_field()): # C2 can be defined over a subfield of K
@@ -392,6 +394,7 @@ def GHW_bound_low_mem(C, r, bound, bound_type='lower', L=None, verbose=False):
     k = C.dimension()
     n = C.length()
     G = C.systematic_generator_matrix()
+    r = operator.index(r)
     if r not in range(1, k + 1):
         raise Exception('Invalid value of r')
     if bound_type not in ['lower', 'upper']:
@@ -565,6 +568,7 @@ def RGHW_bound_low_mem(C, C2, r, bound, bound_type='lower', L=None, verbose=Fals
     G2 = C2.systematic_generator_matrix()
     H2 = C2.parity_check_matrix()
     k2 = C2.dimension()
+    r = operator.index(r)
     if r not in range(1, k - k2 + 1):
         raise Exception('Invalid value of r')
     if not K.has_coerce_map_from(C2.base_field()): # C2 can be defined over a subfield of K
